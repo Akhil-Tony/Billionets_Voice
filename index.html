@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ultravox Demo — Join & Live Transcription</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --bg:#0b1220; --card:#121a2a; --muted:#8aa0c2; --text:#e9f0ff; --accent:#5ee1a0;
+      --warn:#ffad5c; --danger:#ff6b6b; --border:#1f2a44;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}
+    .wrap{max-width:980px;margin:40px auto;padding:0 16px;display:grid;gap:16px;grid-template-columns:1.1fr .9fr}
+    header{grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center}
+    .brand{font-weight:700;letter-spacing:.5px;opacity:.9}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 10px 24px rgba(0,0,0,.25)}
+    .hero{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    button{cursor:pointer;border:1px solid var(--border);background:#0f1626;color:var(--text);padding:10px 14px;border-radius:12px;font-weight:600;transition:transform .05s, background .2s, border-color .2s}
+    button:hover{background:#0c1322;border-color:#2a3a5f}
+    button:active{transform:translateY(1px)}
+    .primary{background:linear-gradient(180deg,#30e7b1,#10b981);border-color:transparent;color:#042015}
+    .primary:hover{filter:brightness(.95)}
+    .danger{background:linear-gradient(180deg,#ff8e8e,#ff5c5c);color:#2b0004;border-color:transparent}
+    .ghost{background:transparent}
+    .chip{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:999px;color:var(--muted)}
+    .status-dot{width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 3px rgba(255,173,92,.12)}
+    .status-dot.live{background:var(--accent);box-shadow:0 0 0 3px rgba(94,225,160,.12)}
+    .status-dot.err{background:var(--danger);box-shadow:0 0 0 3px rgba(255,107,107,.12)}
+    .log{height:460px;overflow:auto;background:#0a1020;border:1px dashed #203055;border-radius:12px;padding:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .line{display:flex;gap:8px;padding:6px 8px;margin:6px 0;border-left:3px solid transparent;border-radius:8px}
+    .line.user{border-left-color:#5e9ee1;background:rgba(94,158,225,.08)}
+    .line.agent{border-left-color:#5ee1a0;background:rgba(94,225,160,.08)}
+    .line.partial{opacity:.85;font-style:italic}
+    .time{color:#9db4d6;font-size:12px;width:62px;flex:0 0 auto}
+    .speaker{font-weight:700;margin-right:6px;color:#a5d6ff}
+    .blank{color:#789;font-style:italic;text-align:center;padding:16px}
+    .hint{color:var(--muted);font-size:13px;margin-top:8px}
+    .grid{display:grid;gap:12px}
+    .grid.two{grid-template-columns:1fr 1fr}
+    .stack{display:flex;flex-direction:column;gap:10px}
+    .sep{height:1px;background:var(--border);margin:8px 0 12px;opacity:.6}
+    .pill{padding:4px 8px;border-radius:999px;border:1px solid var(--border);color:#a4b7d9;font-size:12px}
+    footer{grid-column:1 / -1;opacity:.75;font-size:13px;padding:8px;text-align:center;color:#9db4d6}
+    code.k{background:#0c1426;border:1px solid #21345a;padding:2px 6px;border-radius:6px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">Ultravox Demo • WebRTC + Live Transcription</div>
+      <div class="chip" id="statusChip">
+        <span class="status-dot" id="statusDot" aria-hidden="true"></span>
+        <span id="statusText">idle</span>
+      </div>
+    </header>
+
+    <section class="card hero">
+      <div class="stack" style="flex:1 1 440px; min-width:320px">
+        <h1 style="margin:0 0 6px 0; font-size:24px">Talk to the AI voice agent</h1>
+        <p style="margin:0; color:var(--muted)">
+          Click <strong>See a demo</strong>. We’ll request a join link from your n8n webhook, start the call via Ultravox, and stream live transcripts here.
+        </p>
+
+        <div class="sep"></div>
+
+        <div class="controls">
+          <button class="primary" id="btnDemo">See a demo</button>
+          <button class="ghost" id="btnReconnect" disabled>Reconnect</button>
+          <button id="btnMuteMic" disabled>Mute mic</button>
+          <button id="btnMuteSpk" disabled>Mute speaker</button>
+          <button class="danger" id="btnLeave" disabled>Leave</button>
+        </div>
+        <div class="hint">
+          Needs HTTPS and a user click to access the microphone. If nothing plays, check your tab’s autoplay/audio permissions.
+        </div>
+      </div>
+
+      <div class="card" style="flex:1 1 360px; min-width:280px; background:#0d1528;">
+        <div class="grid two">
+          <div>
+            <div class="pill">Call ID</div>
+            <div id="callId" style="margin-top:6px; color:#cfe3ff;">—</div>
+          </div>
+          <div>
+            <div class="pill">Join link TTL</div>
+            <div id="expires" style="margin-top:6px; color:#cfe3ff;">—</div>
+          </div>
+        </div>
+        <div class="sep"></div>
+        <div class="grid two">
+          <div>
+            <div class="pill">Mic</div>
+            <div id="micState" style="margin-top:6px; color:#cfe3ff;">off</div>
+          </div>
+          <div>
+            <div class="pill">Speaker</div>
+            <div id="spkState" style="margin-top:6px; color:#cfe3ff;">on</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" style="grid-column: 1 / -1;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">Live transcription</h2>
+        <button id="btnClear" class="ghost">Clear</button>
+      </div>
+      <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="blank">No transcript yet — start a demo to see messages here.</div>
+      </div>
+    </section>
+
+    <footer>
+      Uses your webhook: <code class="k">/webhook/ultravox_inbound</code> • One-file deploy (great for Vercel/Netlify/Static).
+    </footer>
+  </div>
+
+  <!-- Import the Ultravox client from ESM CDN (no bundler needed). 
+       If you prefer the official CDN script, replace this block with their tag and keep the rest unchanged. -->
+  <script type="module">
+    import UltravoxDefault from "https://esm.sh/ultravox-client";
+    // some CDNs export default; normalize to window.Ultravox
+    window.Ultravox = UltravoxDefault?.default || UltravoxDefault || window.Ultravox;
+  </script>
+
+  <script>
+    // -------------------------------
+    // Config
+    // -------------------------------
+    const WEBHOOK_URL = "https://n8n-6421994137235212.kloudbeansite.com/webhook/ultravox_inbound";
+
+    // -------------------------------
+    // DOM helpers & state
+    // -------------------------------
+    const $ = (s) => document.querySelector(s);
+    const statusDot   = $('#statusDot');
+    const statusText  = $('#statusText');
+    const callIdEl    = $('#callId');
+    const expiresEl   = $('#expires');
+    const micStateEl  = $('#micState');
+    const spkStateEl  = $('#spkState');
+    const logEl       = $('#log');
+
+    const btnDemo     = $('#btnDemo');
+    const btnReconnect= $('#btnReconnect');
+    const btnMuteMic  = $('#btnMuteMic');
+    const btnMuteSpk  = $('#btnMuteSpk');
+    const btnLeave    = $('#btnLeave');
+    const btnClear    = $('#btnClear');
+
+    let session = null;
+    let joinUrl = null;
+    let lastJoinPayload = null;
+    let micMuted = false;
+    let spkMuted = false;
+    let joined = false;
+
+    function setStatus(state, label){
+      statusText.textContent = label || state;
+      statusDot.classList.remove('live','err');
+      if(state === 'live') statusDot.classList.add('live');
+      if(state === 'err') statusDot.classList.add('err');
+    }
+    function enableControls(inCall){
+      btnReconnect.disabled = !inCall;
+      btnMuteMic.disabled   = !inCall;
+      btnMuteSpk.disabled   = !inCall;
+      btnLeave.disabled     = !inCall;
+    }
+    function scrollLogToEnd(){ logEl.scrollTop = logEl.scrollHeight; }
+    function fmtTime(d=new Date()){ return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}); }
+    function escapeHtml(s){ return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+    function appendLine({ speaker, text, partial=false }){
+      if(!text) return;
+      const row = document.createElement('div');
+      row.className = `line ${speaker} ${partial ? 'partial':''}`;
+      row.innerHTML = `
+        <div class="time">${fmtTime()}</div>
+        <div><span class="speaker">${speaker==='agent'?'Agent':'You'}:</span><span>${escapeHtml(text)}</span></div>
+      `;
+      const blank = logEl.querySelector('.blank'); if(blank) blank.remove();
+      logEl.appendChild(row); scrollLogToEnd();
+    }
+    function showError(e, msg="Something went wrong"){
+      console.error(e);
+      setStatus('err','error');
+      appendLine({ speaker:'agent', text:`⚠️ ${msg}`, partial:false });
+    }
+
+    // -------------------------------
+    // Webhook call
+    // -------------------------------
+    async function requestJoinUrl(){
+      const payload = {
+        origin: location.origin,
+        ua: navigator.userAgent,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      };
+      const res = await fetch(WEBHOOK_URL, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify(payload),
+        mode:'cors',
+        credentials:'omit',
+      });
+      if(!res.ok){
+        let msg = `Webhook error ${res.status}`; 
+        try{ const j = await res.json(); if(j?.message) msg += `: ${j.message}`; }catch(_){}
+        throw new Error(msg);
+      }
+      const data = await res.json();
+      if(!data.joinUrl) throw new Error('Webhook did not return joinUrl');
+      return data;
+    }
+
+    // -------------------------------
+    // Ultravox session
+    // -------------------------------
+    function assertUltravox(){
+      if(!window.Ultravox){
+        throw new Error('Ultravox SDK not loaded. If you replaced the import, verify the script tag.');
+      }
+    }
+    async function ensureSession(){
+      assertUltravox();
+      if(session) return session;
+      // create a session (accommodate multiple SDK shapes)
+      session = (typeof Ultravox.createSession === 'function')
+        ? await Ultravox.createSession()
+        : (Ultravox.Session ? new Ultravox.Session() : null);
+      if(!session) throw new Error('Could not create Ultravox session (check SDK version).');
+      wireSessionEvents(session);
+      return session;
+    }
+
+    function wireSessionEvents(s){
+      // Remove prior if re-wiring
+      try{ s.removeEventListener?.('transcripts'); s.removeEventListener?.('status'); s.removeEventListener?.('error'); }catch(_){}
+      try{ s.off?.('transcripts'); s.off?.('status'); s.off?.('error'); }catch(_){}
+
+      // ✅ EXACT style you asked:
+      s.addEventListener?.('transcripts', (event) => {
+        const items = (event?.detail ?? event ?? []);
+        for(const t of items){
+          const who = (t.speaker === 'agent') ? 'agent' : 'user';
+          appendLine({ speaker: who, text: t.text || '', partial: !t.isFinal });
+        }
+        // also log full snapshot if available
+        if(s.transcripts) console.log('Transcripts updated: ', s.transcripts);
+      });
+
+      // Fallback if SDK uses .on API
+      s.on?.('transcripts', (items=[]) => {
+        for(const t of items){
+          const who = (t.speaker === 'agent') ? 'agent' : 'user';
+          appendLine({ speaker: who, text: t.text || '', partial: !t.isFinal });
+        }
+        if(s.transcripts) console.log('Transcripts updated: ', s.transcripts);
+      });
+
+      s.addEventListener?.('status', (ev) => {
+        const label = typeof ev?.detail === 'string' ? ev.detail : (ev?.detail?.state || 'status');
+        setStatus(label === 'listening' || label === 'speaking' ? 'live' : label, label);
+      });
+      s.on?.('status', (st) => {
+        const label = typeof st === 'string' ? st : (st?.state || 'status');
+        setStatus(label === 'listening' || label === 'speaking' ? 'live' : label, label);
+      });
+
+      s.addEventListener?.('error', (e) => showError(e, e?.message || 'Ultravox error'));
+      s.on?.('error', (e) => showError(e, e?.message || 'Ultravox error'));
+    }
+
+    async function joinWithUrl(url){
+      const s = await ensureSession();
+      setStatus('connecting','connecting');
+      try{
+        await s.joinCall?.(url);
+        joined = true;
+        enableControls(true);
+        setStatus('live','live');
+        callIdEl.textContent = lastJoinPayload?.callId || '—';
+        expiresEl.textContent = lastJoinPayload?.expiresAt
+          ? new Date(lastJoinPayload.expiresAt).toLocaleString()
+          : '—';
+        micStateEl.textContent = micMuted ? 'muted' : 'on';
+        spkStateEl.textContent = spkMuted ? 'muted' : 'on';
+      }catch(e){
+        joined = false; enableControls(false); throw e;
+      }
+    }
+
+    async function leaveCall(){
+      if(!session?.leaveCall) return;
+      try{ await session.leaveCall(); }catch(_){}
+      joined = false; enableControls(false); setStatus('idle','idle');
+    }
+
+    async function toggleMic(){
+      if(!session) return;
+      try{
+        if(!micMuted){ await (session.muteMic?.() ?? Promise.resolve()); }
+        else{ await (session.unmuteMic?.() ?? Promise.resolve()); }
+        micMuted = !micMuted;
+        micStateEl.textContent = micMuted ? 'muted' : 'on';
+        btnMuteMic.textContent = micMuted ? 'Unmute mic' : 'Mute mic';
+      }catch(e){ showError(e, 'Failed to toggle mic'); }
+    }
+
+    async function toggleSpeaker(){
+      if(!session) return;
+      try{
+        if(!spkMuted){ await (session.muteSpeaker?.() ?? Promise.resolve()); }
+        else{ await (session.unmuteSpeaker?.() ?? Promise.resolve()); }
+        spkMuted = !spkMuted;
+        spkStateEl.textContent = spkMuted ? 'muted' : 'on';
+        btnMuteSpk.textContent = spkMuted ? 'Unmute speaker' : 'Mute speaker';
+      }catch(e){ showError(e, 'Failed to toggle speaker'); }
+    }
+
+    // -------------------------------
+    // UI actions
+    // -------------------------------
+    btnDemo.addEventListener('click', async () => {
+      btnDemo.disabled = true;
+      appendLine({ speaker:'agent', text:'Preparing demo…', partial:false });
+
+      try{
+        lastJoinPayload = await requestJoinUrl();
+        joinUrl = lastJoinPayload.joinUrl;
+      }catch(e){
+        btnDemo.disabled = false;
+        if((e.message||'').includes('CORS')) showError(e, 'CORS blocked the webhook response. Configure CORS on n8n.');
+        else showError(e, e.message || 'Webhook failed');
+        return;
+      }
+
+      try{
+        await joinWithUrl(joinUrl);
+        appendLine({ speaker:'agent', text:'Connected. Say hello!', partial:false });
+      }catch(e){
+        btnDemo.disabled = false;
+        if(/expired|timeout|20104|token/i.test(String(e))) showError(e, 'Join link/token expired. Please try again.');
+        else showError(e, e.message || 'Failed to join call');
+      }
+    });
+
+    btnReconnect.addEventListener('click', async () => {
+      if(!joinUrl){ appendLine({ speaker:'agent', text:'No previous session to reconnect.', partial:false }); return; }
+      try{ await joinWithUrl(joinUrl); appendLine({ speaker:'agent', text:'Reconnected.', partial:false }); }
+      catch(e){ showError(e, 'Reconnect failed'); }
+    });
+
+    btnMuteMic.addEventListener('click', toggleMic);
+    btnMuteSpk.addEventListener('click', toggleSpeaker);
+
+    btnLeave.addEventListener('click', async () => {
+      await leaveCall();
+      appendLine({ speaker:'agent', text:'Left the call.', partial:false });
+      btnDemo.disabled = false;
+    });
+
+    btnClear.addEventListener('click', () => {
+      logEl.innerHTML = `<div class="blank">Transcript cleared.</div>`;
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if(joined){ e.preventDefault(); e.returnValue = ''; }
+    });
+  </script>
+</body>
+</html>
